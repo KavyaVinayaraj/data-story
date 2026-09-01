@@ -4,34 +4,55 @@ import anthropic
 
 st.title("Data Story Generator")
 
-uploaded_file = st.file_uploader("Upload a CSV file", type="csv")
 
+def looks_like_year(series):
+    # True if every value is a whole number between 1900 and 2100.
+    values = series.dropna()
+    if len(values) == 0:
+        return False
+    is_whole = (values == values.round()).all()
+    in_range = values.between(1900, 2100).all()
+    return bool(is_whole and in_range)
+
+
+uploaded_file = st.file_uploader("Upload a CSV file", type="csv")
 if uploaded_file is not None:
     df = pd.read_csv(uploaded_file)
     st.write("Here is a preview of your data:")
     st.dataframe(df)
-
     st.write("Quick summary of your data:")
     st.write(f"This file has {df.shape[0]} rows and {df.shape[1]} columns.")
 
+    # Find the numeric columns, then set aside any that look like years.
     numeric_df = df.select_dtypes(include="number")
+    year_columns = [c for c in numeric_df.columns if looks_like_year(numeric_df[c])]
+    stats_df = numeric_df.drop(columns=year_columns)
 
-    if not numeric_df.empty:
-        st.write("Number columns found:", ", ".join(numeric_df.columns))
-        st.write(numeric_df.describe())
+    if year_columns:
+        st.write(
+            "These columns look like years, so they were left out of the statistics:",
+            ", ".join(year_columns),
+        )
+
+    if not stats_df.empty:
+        st.write("Number columns found:", ", ".join(stats_df.columns))
+        st.write(stats_df.describe())
     else:
-        st.write("No number columns were found in this file.")
+        st.write("No number columns were found to summarise.")
 
     st.write("---")
-
     if st.button("Write the data story"):
         with st.spinner("Claude is writing your story..."):
             summary_text = f"The dataset has {df.shape[0]} rows and {df.shape[1]} columns.\n\n"
             summary_text += "Columns: " + ", ".join(df.columns) + "\n\n"
-            if not numeric_df.empty:
+            if year_columns:
+                summary_text += (
+                    "Columns that represent years (treat these as time, not as "
+                    "quantities to average): " + ", ".join(year_columns) + "\n\n"
+                )
+            if not stats_df.empty:
                 summary_text += "Summary statistics for the number columns:\n"
-                summary_text += numeric_df.describe().to_string()
-
+                summary_text += stats_df.describe().to_string()
             try:
                 client = anthropic.Anthropic(api_key=st.secrets["ANTHROPIC_API_KEY"])
                 message = client.messages.create(
